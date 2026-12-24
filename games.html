@@ -40,6 +40,10 @@ details{margin-top:4px;font-size:12px}summary{cursor:pointer;color:var(--mut)}
 .lr span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .empty{color:var(--mut);padding:10px 0}
 .topnav{display:flex;gap:14px;margin:0 0 10px;font-size:13px;flex-wrap:wrap}.topnav a{color:var(--mut);text-decoration:none}.topnav a:hover{color:var(--tx)}.topnav a.here{color:var(--tx);font-weight:600}
+.cl{position:relative;font-size:14px}.cl summary{cursor:pointer;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);list-style:none}.cl summary::-webkit-details-marker{display:none}
+.clp{position:absolute;z-index:20;top:100%;left:0;margin-top:4px;min-width:250px;max-width:85vw;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.lt{display:flex;gap:6px;margin:2px 0 6px}.lt button{padding:2px 10px;font-size:12px;border-radius:14px}
+.ll{display:grid;gap:6px;max-height:260px;overflow:auto}.ll label{display:flex;gap:8px;align-items:center;font-size:13px}.ll span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style></head>
 <body>
 <nav class="topnav"><a href="index.html">Home</a><a href="live.html">Live scores</a><a href="impact-players.html">Impact players</a><a href="games.html" class="here">Game exposure</a></nav>
@@ -49,6 +53,7 @@ details{margin-top:4px;font-size:12px}summary{cursor:pointer;color:var(--mut)}
   <input id="u" value="chrispalmer33" aria-label="Sleeper username" autocomplete="off">
   <select id="wk" aria-label="Week"></select>
   <button id="go">Load</button>
+  <details id="cl" class="cl"><summary>Leagues: <b id="clc"></b></summary><div class="clp"><div class="lt"><button data-a="all">All</button><button data-a="none">None</button></div><div class="ll" id="cll"></div></div></details>
   <label class="key">Delay <input id="d" type="range" min="0" max="180" step="5"> <b id="dl"></b></label>
   <span class="key"><b class="me">You</b> · <b class="op">Opponent</b></span>
   <span id="buf"></span><span id="st"></span>
@@ -67,6 +72,15 @@ const f1=v=>v.toFixed(1),sg=v=>(v>0?'+':'')+f1(v);
 let players,user,Ls=[],snaps=[],shown=null,season=null,curWk=null,wk=null,selWk='auto',sel=null,pt,
     openP=new Set(),projC={w:0,t:0,m:{}},delay=+(get('delay')??45);
 if(get('user'))$('#u').value=get('user');
+const off=new Set(JSON.parse(get('offg')||'[]'));
+const view=c=>({...c,leagues:c.leagues.filter(l=>!off.has(l.name))});
+function setSel(){
+  $('#cll').innerHTML=Ls.map((L,i)=>`<label><input type="checkbox" data-i="${i}" ${off.has(L.name)?'':'checked'}><span>${esc(L.name)}</span></label>`).join('');
+  $('#clc').textContent=`${Ls.filter(L=>!off.has(L.name)).length} of ${Ls.length}`;
+}
+function selChanged(){put('offg',JSON.stringify([...off]));setSel();shown=null;tick()}
+$('#cl').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a==='all')off.clear();else Ls.forEach(L=>off.add(L.name));selChanged()};
+$('#cl').onchange=e=>{const i=e.target.closest('input');if(!i)return;const n=Ls[+i.dataset.i].name;i.checked?off.delete(n):off.add(n);selChanged()};
 $('#d').value=delay;$('#dl').textContent=delay+'s';
 $('#wk').innerHTML='<option value="auto">Current week</option>'+Array.from({length:18},(_,i)=>`<option value="${i+1}">Week ${i+1}</option>`).join('');
 const pn=pid=>{const p=players[pid]||{};return p.full_name||((p.first_name||'')+' '+(p.last_name||'')).trim()||pid};
@@ -94,7 +108,7 @@ async function init(){
       const me=rs.find(r=>r.owner_id===user.user_id||(r.co_owners||[]).includes(user.user_id));
       return me?{id:L.league_id,name:L.name,me:me.roster_id}:null;
     }))).filter(Boolean);
-    reset();
+    setSel();reset();
     await poll();clearInterval(pt);pt=setInterval(poll,15000);
   }catch(e){$('#st').textContent='';$('#list').innerHTML=`<div class="empty">Couldn't load: ${esc(e.message)}. Check the username and your connection.</div>`}
 }
@@ -170,7 +184,7 @@ function tick(){
   const c=snaps.filter(s=>s.t<=Date.now()-delay*1000).pop();
   if(!c){$('#buf').textContent=`Buffering ${Math.max(0,Math.ceil((snaps[0].t+delay*1000-Date.now())/1000))}s…`;return}
   $('#buf').textContent='';
-  if(c!==shown){shown=c;render(c)}
+  if(c!==shown){shown=c;render(view(c))}
 }
 setInterval(tick,1000);
 
