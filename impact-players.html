@@ -12,6 +12,10 @@ h1{margin:0 0 4px;font-size:26px}
 input,button,select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font:inherit}
 button{cursor:pointer}button.on{border-color:var(--b);color:var(--b)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--b)}
+.cl{position:relative;font-size:14px}.cl summary{cursor:pointer;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);list-style:none}.cl summary::-webkit-details-marker{display:none}
+.clp{position:absolute;z-index:20;top:100%;left:0;margin-top:4px;min-width:250px;max-width:85vw;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.lt{display:flex;gap:6px;margin:2px 0 6px}.lt button{padding:2px 10px;font-size:12px;border-radius:14px}
+.ll{display:grid;gap:6px;max-height:260px;overflow:auto}.ll label{display:flex;gap:8px;align-items:center;font-size:13px}.ll span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #st{color:var(--mut);margin-left:auto;font-size:13px}
 .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 @media(max-width:860px){.cols{grid-template-columns:1fr}}
@@ -40,6 +44,7 @@ h2{font-size:18px;margin:0}
   <input id="u" value="chrispalmer33" aria-label="Sleeper username" autocomplete="off">
   <select id="wk" aria-label="Week"></select>
   <button id="go">Load</button>
+  <details id="cl" class="cl"><summary>Leagues: <b id="clc"></b></summary><div class="clp"><div class="lt"><button data-a="all">All</button><button data-a="none">None</button></div><div class="ll" id="cll"></div></div></details>
   <button id="f-all" class="on">All remaining</button>
   <button id="f-live">Live now</button>
   <span id="st"></span>
@@ -54,7 +59,18 @@ const $=s=>document.querySelector(s), A='https://api.sleeper.app/v1';
 const j=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status+' '+u);return r.json()};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=t=>({WSH:'WAS',JAC:'JAX',LAR:'LA'}[t]||t);
-let players=null,filter='all',cards=[],timer;
+let players=null,filter='all',cards=[],timer,selSig='',allL=[];
+const getS=k=>{try{return localStorage.getItem(k)}catch{return null}},putS=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const off=new Set(JSON.parse(getS('offi')||'[]'));
+function setSel(leagues){
+  allL=leagues.map(L=>L.name);
+  const sig=allL.join('|');
+  if(sig!==selSig){selSig=sig;$('#cll').innerHTML=allL.map((n,i)=>`<label><input type="checkbox" data-i="${i}" ${off.has(n)?'':'checked'}><span>${esc(n)}</span></label>`).join('')}
+  $('#clc').textContent=`${allL.filter(n=>!off.has(n)).length} of ${allL.length}`;
+}
+function selChanged(){putS('offi',JSON.stringify([...off]));setSel(allL.map(name=>({name})));load()}
+$('#cl').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a==='all')off.clear();else allL.forEach(n=>off.add(n));selSig='';selChanged()};
+$('#cl').onchange=e=>{const i=e.target.closest('input');if(!i)return;const n=allL[+i.dataset.i];i.checked?off.delete(n):off.add(n);selChanged()};
 
 async function espn(w){
   const d=await j('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard'+(w?`?seasontype=2&week=${w}`:'')),g={};
@@ -71,6 +87,7 @@ async function load(){
     const st=await j(A+'/state/nfl'), sel=$('#wk').value, cur=st.display_week||st.week, wk=sel==='auto'?cur:+sel, season=st.season;
     const user=await j(`${A}/user/${name}`);
     const leagues=await j(`${A}/user/${user.user_id}/leagues/nfl/${season}`);
+    setSel(leagues);
     players ||= await j(A+'/players/nfl');
     const q=`?season_type=regular`;
     const [proj,stats,games]=await Promise.all([
@@ -80,7 +97,7 @@ async function load(){
     const pm={},sm={};
     proj.forEach(p=>pm[p.player_id]=p.stats||{});
     stats.forEach(p=>sm[p.player_id]=p.stats||{});
-    const per=(await Promise.all(leagues.map(async L=>{
+    const per=(await Promise.all(leagues.filter(L=>!off.has(L.name)).map(async L=>{
       const [rs,ms]=await Promise.all([j(`${A}/league/${L.league_id}/rosters`),j(`${A}/league/${L.league_id}/matchups/${wk}`)]);
       const me=rs.find(r=>r.owner_id===user.user_id||(r.co_owners||[]).includes(user.user_id));
       const mm=me&&ms.find(m=>m.roster_id===me.roster_id);
